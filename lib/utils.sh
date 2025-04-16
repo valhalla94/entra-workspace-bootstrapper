@@ -4,143 +4,102 @@
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
-# Colour codes
+# Colour codes (safe fallback when not in a terminal)
 # ---------------------------------------------------------------------------
-RED='\033[0;31m'
-YELLOW='\033[1;33m'
-GREEN='\033[0;32m'
-CYAN='\033[0;36m'
-BOLD='\033[1m'
-RESET='\033[0m'
+if [[ -t 1 ]]; then
+    readonly CLR_RESET="\033[0m"
+    readonly CLR_RED="\033[0;31m"
+    readonly CLR_YELLOW="\033[0;33m"
+    readonly CLR_GREEN="\033[0;32m"
+    readonly CLR_CYAN="\033[0;36m"
+    readonly CLR_GREY="\033[0;90m"
+else
+    readonly CLR_RESET=""
+    readonly CLR_RED=""
+    readonly CLR_YELLOW=""
+    readonly CLR_GREEN=""
+    readonly CLR_CYAN=""
+    readonly CLR_GREY=""
+fi
 
 # ---------------------------------------------------------------------------
-# Logging helpers
+# LOG_LEVEL controls verbosity: DEBUG=0  INFO=1  WARN=2  ERROR=3
 # ---------------------------------------------------------------------------
+LOG_LEVEL="${LOG_LEVEL:-1}"
 
-log_info() {
-    echo -e "${CYAN}[INFO]${RESET}  $(date -u '+%Y-%m-%dT%H:%M:%SZ') $*"
+log_debug() {
+    [[ "$LOG_LEVEL" -le 0 ]] || return 0
+    echo -e "${CLR_GREY}[DEBUG] $*${CLR_RESET}" >&2
 }
 
-log_success() {
-    echo -e "${GREEN}[OK]${RESET}    $(date -u '+%Y-%m-%dT%H:%M:%SZ') $*"
+log_info() {
+    [[ "$LOG_LEVEL" -le 1 ]] || return 0
+    echo -e "${CLR_CYAN}[INFO]  $*${CLR_RESET}"
 }
 
 log_warn() {
-    echo -e "${YELLOW}[WARN]${RESET}  $(date -u '+%Y-%m-%dT%H:%M:%SZ') $*" >&2
+    [[ "$LOG_LEVEL" -le 2 ]] || return 0
+    echo -e "${CLR_YELLOW}[WARN]  $*${CLR_RESET}" >&2
 }
 
 log_error() {
-    echo -e "${RED}[ERROR]${RESET} $(date -u '+%Y-%m-%dT%H:%M:%SZ') $*" >&2
+    echo -e "${CLR_RED}[ERROR] $*${CLR_RESET}" >&2
 }
 
-log_section() {
-    local title="$1"
-    local width=60
-    local line
-    line=$(printf '%*s' "$width" '' | tr ' ' '-')
-    echo -e "\n${BOLD}${line}${RESET}"
-    echo -e "${BOLD}  ${title}${RESET}"
-    echo -e "${BOLD}${line}${RESET}\n"
+log_success() {
+    echo -e "${CLR_GREEN}[OK]    $*${CLR_RESET}"
 }
 
 # ---------------------------------------------------------------------------
-# Prerequisite / dependency checks
+# die  - Print an error message and exit with a non-zero status
+#   Usage: die <message> [exit_code]
 # ---------------------------------------------------------------------------
-
-# check_command <cmd> [install-hint]
-# Exits with error if <cmd> is not found on PATH.
-check_command() {
-    local cmd="$1"
-    local hint="${2:-Install '${cmd}' and ensure it is on your PATH.}"
-
-    if ! command -v "$cmd" &>/dev/null; then
-        log_error "Required command not found: ${BOLD}${cmd}${RESET}"
-        log_error "Hint: ${hint}"
-        return 1
-    fi
-    log_info "Found dependency: ${cmd} ($(command -v "$cmd"))"
+die() {
+    local msg="${1:-An unexpected error occurred}"
+    local code="${2:-1}"
+    log_error "$msg"
+    exit "$code"
 }
 
-# check_all_commands <cmd1> <cmd2> ...
-# Validates every listed command; accumulates failures before exiting.
-check_all_commands() {
-    local failed=0
+# ---------------------------------------------------------------------------
+# require_cmd  - Assert that one or more CLI tools are available in PATH
+#   Usage: require_cmd az terraform docker
+# ---------------------------------------------------------------------------
+require_cmd() {
+    local missing=()
     for cmd in "$@"; do
-        check_command "$cmd" || (( failed++ )) || true
-    done
-    if (( failed > 0 )); then
-        log_error "${failed} missing prerequisite(s). Aborting."
-        return 1
-    fi
-}
-
-# ---------------------------------------------------------------------------
-# YAML / config validation helpers
-# ---------------------------------------------------------------------------
-
-# require_file <path>
-# Asserts that a file exists and is readable.
-require_file() {
-    local path="$1"
-    if [[ ! -f "$path" ]]; then
-        log_error "Required file not found: ${path}"
-        return 1
-    fi
-    if [[ ! -r "$path" ]]; then
-        log_error "File is not readable: ${path}"
-        return 1
-    fi
-}
-
-# require_dir <path>
-# Asserts that a directory exists.
-require_dir() {
-    local path="$1"
-    if [[ ! -d "$path" ]]; then
-        log_error "Required directory not found: ${path}"
-        return 1
-    fi
-}
-
-# ensure_dir <path>
-# Creates a directory (and parents) if it does not already exist.
-ensure_dir() {
-    local path="$1"
-    if [[ ! -d "$path" ]]; then
-        mkdir -p "$path"
-        log_info "Created directory: ${path}"
-    fi
-}
-
-# ---------------------------------------------------------------------------
-# Azure / environment variable guards
-# ---------------------------------------------------------------------------
-
-# require_env <VAR_NAME> ...
-# Exits if any listed environment variable is unset or empty.
-require_env() {
-    local failed=0
-    for var in "$@"; do
-        if [[ -z "${!var:-}" ]]; then
-            log_error "Environment variable not set or empty: ${BOLD}${var}${RESET}"
-            (( failed++ )) || true
+        if ! command -v "$cmd" &>/dev/null; then
+            missing+=("$cmd")
         fi
     done
-    if (( failed > 0 )); then
-        log_error "Set the missing variable(s) before running this script."
-        return 1
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        die "Required command(s) not found in PATH: ${missing[*]}"
     fi
 }
 
 # ---------------------------------------------------------------------------
-# Retry helper
+# confirm  - Prompt the user for a yes/no answer
+#   Usage: confirm "Proceed?" && do_something
 # ---------------------------------------------------------------------------
+confirm() {
+    local prompt="${1:-Are you sure?} [y/N] "
+    local reply
+    read -r -p "$prompt" reply
+    case "$reply" in
+        [Yy]|[Yy][Ee][Ss]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
-# retry <max_attempts> <delay_seconds> <command> [args...]
-# Retries a command up to max_attempts times with a fixed delay between tries.
+# ---------------------------------------------------------------------------
+# retry  - Re-run a command up to N times with an optional delay between
+#          attempts.  Useful for flaky network calls (az, terraform init).
+#
+#   Usage: retry <attempts> <delay_seconds> <command> [args...]
+# ---------------------------------------------------------------------------
 retry() {
-    local max_attempts="$1"
-    local delay="$2"
+    local max_attempts="${1:-3}"
+    local delay="${2:-5}"
     shift 2
     local attempt=1
 
@@ -153,29 +112,42 @@ retry() {
         sleep "$delay"
         (( attempt++ ))
     done
-    log_success "Command succeeded on attempt ${attempt}: $*"
+    return 0
 }
 
 # ---------------------------------------------------------------------------
-# String / naming helpers
+# slugify  - Convert a string to a lowercase, hyphen-separated slug suitable
+#            for use in Azure resource names.
+#
+#   Usage: slugified="$(slugify "My Cool Workspace")"
 # ---------------------------------------------------------------------------
-
-# slugify <string>
-# Converts a string to lowercase, replacing spaces and underscores with hyphens.
-# Non-alphanumeric characters (except hyphens) are removed.
 slugify() {
-    echo "$1" \
+    local input="${1:-}"
+    echo "$input" \
         | tr '[:upper:]' '[:lower:]' \
-        | sed -E 's/[[:space:]_]+/-/g' \
-        | sed -E 's/[^a-z0-9-]//g' \
-        | sed -E 's/-{2,}/-/g' \
-        | sed -E 's/^-|-$//g'
+        | sed -e 's/[^a-z0-9]/-/g' \
+              -e 's/--\+/-/g'      \
+              -e 's/^-//'          \
+              -e 's/-$//'
 }
 
-# sanitize_storage_name <string>
-# Azure storage account names: lowercase alphanumeric, 3-24 chars.
-sanitize_storage_name() {
-    local raw
-    raw=$(echo "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]//g')
-    echo "${raw:0:24}"
+# ---------------------------------------------------------------------------
+# ensure_dir  - Create a directory (and parents) if it doesn't already exist.
+#
+#   Usage: ensure_dir /path/to/dir
+# ---------------------------------------------------------------------------
+ensure_dir() {
+    local dir="${1:-}"
+    [[ -z "$dir" ]] && die "ensure_dir: no directory specified"
+    if [[ ! -d "$dir" ]]; then
+        mkdir -p "$dir"
+        log_debug "Created directory: $dir"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# timestamp  - Emit an ISO-8601-ish UTC timestamp string
+# ---------------------------------------------------------------------------
+timestamp() {
+    date -u '+%Y-%m-%dT%H:%M:%SZ'
 }
