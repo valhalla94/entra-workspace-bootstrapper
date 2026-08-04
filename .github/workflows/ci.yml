@@ -1,0 +1,24 @@
+name: CI Shell Script Quality Checks
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    name: Bash Syntax & Test Runner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Bash Syntax
+        run: |
+          find . -name "*.sh" -exec bash -n {} +
+
+      - name: Run Test Runner
+        run: |
+          chmod +x tests/test_runner.sh
+          ./tests/test_runner.sh

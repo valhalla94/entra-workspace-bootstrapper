@@ -1,5 +1,13 @@
 # entra-workspace-bootstrapper
 
+[![CI Shell Script Checks](https://github.com/valhalla94/entra-workspace-bootstrapper/actions/workflows/ci.yml/badge.svg)](https://github.com/valhalla94/entra-workspace-bootstrapper/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Bash](https://img.shields.io/badge/Bash-5.0+-4EAA25.svg?logo=gnu-bash)](https://www.gnu.org/software/bash/)
+[![Terraform](https://img.shields.io/badge/Terraform->=1.0-623CE4.svg?logo=terraform)](https://www.terraform.io/)
+[![Azure Entra ID](https://img.shields.io/badge/Entra_ID-0078D4.svg?logo=microsoft)](https://entra.microsoft.com/)
+
+
+
 A bash-driven automation tool that provisions fully configured Microsoft 365 workspaces with Entra ID groups, Terraform state backends, and Docker-ready Linux/Windows dev environments.
 
 ---
